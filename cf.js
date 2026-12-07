@@ -144,9 +144,26 @@ function cfAgeFrom(birthday, evDate){
   return age>=0?age:null;
 }
 
+// 簡易表單哪些欄位公開（1.10.6 起每個欄位各自設定）：listFields＝列在清單、statFields＝統計（只公開合計）
+// 舊格式（沒有 statFields）：開了 list＝listFields 列在清單；開了 stats＝所有能統計的欄位都統計
+// 手機、Email、身分證格式不能列在清單；只有下拉、複選、數字、勾選能統計。回傳的順序跟欄位順序一樣。
+// 後端 functions/simple.js 有同一份，改的時候兩邊要一樣（node tools/check-cf-sync.js 會比對）
+function simplePublicFields(p, fields){
+  p = p || {}; fields = Array.isArray(fields) ? fields : [];
+  const isNew = Array.isArray(p.statFields);
+  const L = new Set(Array.isArray(p.listFields) && (isNew || p.list) ? p.listFields : []);
+  const S = new Set(isNew ? p.statFields : []);
+  const secret = (f) => ['phone', 'email', 'idno'].includes((f.rules || {}).format);
+  const canStat = (f) => ['select', 'multi', 'number', 'checkbox'].includes(f.type);
+  return {
+    listFields: fields.filter((f) => L.has(f.id) && f.type !== 'section' && !secret(f)).map((f) => f.id),
+    statFields: fields.filter((f) => canStat(f) && (isNew ? S.has(f.id) : !!p.stats)).map((f) => f.id),
+  };
+}
+
 function cfSectionHtml(f){
   return '<div class="cf-section" style="margin:18px 0 12px;padding-top:12px;border-top:1px solid var(--border)">'
-    +'<div style="font-weight:800;font-size:.95rem">'+esc(f.label)+'</div>'
+    +'<div style="font-weight:900;font-size:1.05rem;color:var(--accent)">'+esc(f.label)+'</div>'
     +(f.description?'<div style="font-size:.78rem;color:var(--muted);margin-top:2px">'+esc(f.description)+'</div>':'')+'</div>';
 }
 
