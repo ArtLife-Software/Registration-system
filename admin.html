@@ -1356,7 +1356,7 @@ function renderSimpleSettings(sm){
   document.getElementById('evSmUniqInfo').innerHTML=(un.length?esc(un.join(un.length>1&&u.mode==='each'?'、':'＋'))+(un.length>1?(u.mode==='each'?'（各自不能重複）':'（組合不能重複）'):''):'不限制')+' '+where;
   const pf=simplePublicFields(pb,evSimpleFields), ln=names(pf.listFields), sn=names(pf.statFields);
   document.getElementById('evSmPubInfo').innerHTML=(ln.length||sn.length
-    ?(ln.length?'<div>列在清單：'+esc(ln.join('、'))+'</div>':'')+(sn.length?'<div>統計：'+esc(sn.join('、'))+'</div>':'')
+    ?(sn.length?'<div>統計：'+esc(sn.join('、'))+'</div>':'')+(ln.length?'<div>列在清單：'+esc(ln.join('、'))+'</div>':'')
     :'都不公開')+where;
   document.getElementById('evSmPubWhenRow').style.display=(ln.length||sn.length)?'':'none';
   document.getElementById('evSmQuota').value=q.total>0?q.total:'';
@@ -2804,7 +2804,7 @@ window.manageCustomFields=async function(eid,ename,type){
   curCFSimple=curCFType==='runner'&&evDocForBanner.data()?.type==='simple';
   if(curCFSimple){
     document.getElementById('cfEventName').textContent=ename+' — 表單欄位';
-    document.getElementById('cfHint').textContent='簡易表單只有這裡的欄位（沒有姓名、生日等基本資料）。下拉、複選可以設定選項名額；編輯欄位時也可以設定「不能重複」，以及要不要公開（列在清單、統計）。總名額、候補、編號方式、什麼時候看得到在活動的「編輯 → 表單設定」。';
+    document.getElementById('cfHint').textContent='簡易表單只有這裡的欄位（沒有姓名、生日等基本資料）。下拉、複選可以設定選項名額；編輯欄位時也可以設定「不能重複」，以及要不要公開（統計、列在清單）。總名額、候補、編號方式、什麼時候看得到在活動的「編輯 → 表單設定」。';
     document.getElementById('cfGroupsRow').style.display='none';
     curCFGroups=[];
   }
@@ -2881,8 +2881,8 @@ async function loadCustomFields(){
     if(cfRuleHint(f))detail+='　限制：'+esc(cfRuleHint(f))+(f.rules&&f.rules.message?'（訊息：'+esc(f.rules.message)+'）':'');
     if(f.optQuota&&Object.keys(f.optQuota).length)detail+='　選項名額：'+esc(Object.entries(f.optQuota).map(([o,n])=>o+' '+n).join('、'))+(f.optQuotaBy&&f.optQuotaBy!=='count'?'（以「'+esc((fields.find(x=>x.id===f.optQuotaBy)||{}).label||'?')+'」加總）':'');
     if(curCFSimple&&uq.includes(f.id))detail+='　<span style="color:var(--accent)">不能重複</span>';
-    if(curCFSimple&&pubF.listFields.includes(f.id))detail+='　<span style="color:var(--accent)">列在清單</span>';
     if(curCFSimple&&pubF.statFields.includes(f.id))detail+='　<span style="color:var(--accent)">統計</span>';
+    if(curCFSimple&&pubF.listFields.includes(f.id))detail+='　<span style="color:var(--accent)">列在清單</span>';
     if(curCFType==='runner'&&!curCFSimple)detail+='　適用組別：'+((f.groups&&f.groups.length)?esc(f.groups.map(resolveCFGroupLabel).join('、')):'全部組別');
     if(f.cond&&f.cond.src)detail+='<br><span style="color:var(--accent)">顯示條件：'+esc(cfCondText(f.cond,fields))+'</span>';
     if(f.description)detail+='<br>說明：'+esc(f.description);
@@ -7540,7 +7540,7 @@ th[data-sort]:hover{color:var(--accent);}
       </div>
       <div class="ev-simple" style="display:none;margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
         <div class="ev-sec-title">📝 2. 表單設定</div>
-        <div class="csv-hint" style="margin-bottom:12px">跟個別欄位有關的設定（不能重複、公開〔列在清單、統計〕、選項名額、驗證規則）都在活動列表的「表單欄位」裡，編輯每個欄位時設定。這裡只放整份表單的設定。</div>
+        <div class="csv-hint" style="margin-bottom:12px">跟個別欄位有關的設定（不能重複、公開〔統計、列在清單〕、選項名額、驗證規則）都在活動列表的「表單欄位」裡，編輯每個欄位時設定。這裡只放整份表單的設定。</div>
         <div class="input-group"><label>修改與取消</label>
           <select id="evSmEdit" class="input"><option value="code">送出後給修改碼，填表人可以自己查詢、修改、取消（預設）</option><option value="none">不能修改、取消，只有管理員能改</option></select></div>
         <div class="input-group"><label>不能重複的欄位</label><div id="evSmUniqInfo" style="font-size:.85rem"></div></div>
@@ -7805,8 +7805,8 @@ th[data-sort]:hover{color:var(--accent);}
         <div class="input-group">
           <label>公開（有填表連結的人都看得到）</label>
           <div style="display:flex;flex-direction:column;gap:6px">
-            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none"><input type="checkbox" id="cfPubList"> 列在清單（每一筆填的內容都看得到）</label>
             <label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none" id="cfPubStatWrap"><input type="checkbox" id="cfPubStat"> 統計（只公開合計，看不出是哪一筆）</label>
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none"><input type="checkbox" id="cfPubList"> 列在清單（每一筆填的內容都看得到）</label>
           </div>
           <div style="font-size:.72rem;color:var(--muted);margin-top:4px;line-height:1.6">統計：下拉、複選是每個選項幾筆（設了選項名額以數量計時是幾份）；數字是合計；勾選是勾的有幾筆。只算正取，不算候補。文字、日期、時間欄位只能列在清單。手機、Email、身分證格式的欄位不能列在清單。</div>
         </div>
