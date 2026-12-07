@@ -9,7 +9,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="cf.js?v=1.10.7"></script>
+<script src="cf.js?v=1.10.9"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js";
@@ -959,6 +959,7 @@ async function loadEvents() {
     btns+='<button class="btn btn-sm btn-ghost" onclick="editEvent(\''+ev.id+'\')">編輯</button> ';
     btns+='<button class="btn btn-sm btn-ghost" onclick="manageCustomFields(\''+ev.id+'\',\''+escJs(ev.name)+'\',\'runner\')">表單欄位</button> ';
     btns+='<button class="btn btn-sm btn-primary" onclick="openResponses(\''+ev.id+'\')">報名管理</button> ';
+    btns+='<button class="btn btn-sm btn-ghost" onclick="previewResult(\''+ev.id+'\')" title="填表的人在「結果」分頁看到的內容">預覽結果</button> ';
     btns+='<button class="btn btn-sm btn-ghost" onclick="copyEventLink(\''+ev.id+'\')">複製報名網址</button>';
     const pt=periodText(ev);
     return '<tr>'
@@ -1875,6 +1876,26 @@ window.copyEventLink=async function(eid,page){
 };
 let RS=null; // {id, ev, fields, sm, rows, counter, editing}
 const RS_STATUS={active:'正取',waitlist:'候補',cancelled:'已取消'};
+// 預覽結果：填表的人在「結果」分頁看到的內容（畫法跟填表頁共用 cf.js 的 simpleResultHtml），不受「什麼時候看得到」限制
+let PR_ID='';
+window.previewResult=async function(eid){
+  PR_ID=eid;
+  const box=document.getElementById('prBox');
+  box.innerHTML='<div class="muted center" style="padding:30px">載入中...</div>';
+  document.getElementById('resultModal').style.display='flex';
+  try{
+    const ev=(await getDoc(doc(db,'systems',SYS,'events',eid))).data()||{};
+    const fields=ev.customFields||[], pb=(ev.simple||{}).public||{};
+    const pf=simplePublicFields(pb,fields), nm=ids=>ids.map(id=>(fields.find(f=>f.id===id)||{}).label).filter(Boolean).join('、');
+    document.getElementById('prEventName').textContent=ev.name||'';
+    document.getElementById('prHint').innerHTML='這是填表的人在「結果」分頁看到的內容，管理員預覽不受「什麼時候看得到」限制。'
+      +'<br>統計：'+esc(nm(pf.statFields)||'（沒有）')+'　列在清單：'+esc(nm(pf.listFields)||'（沒有）')
+      +'<br>什麼時候看得到：'+(pb.when==='afterSubmit'?'自己送出之後才看得到':'隨時都看得到')
+      +'<br>要改公開哪些欄位，到「表單欄位」編輯欄位。剛送出或修改的資料最多約 10 秒後才會出現。';
+    const r=(await callFn('simpleForm')({action:'adminPublic',eventId:eid})).data;
+    box.innerHTML=simpleResultHtml(r,fields);
+  }catch(e){ box.innerHTML='<div class="muted">讀取失敗：'+esc(e.message)+'</div>'; }
+};
 window.openResponses=async function(eid){
   RS={id:eid};
   document.getElementById('rsForm').style.display='none';
@@ -1921,8 +1942,10 @@ function renderRsSummary(){
     opt.push('<div><strong>'+esc(f.label)+'</strong>：'+parts.join('、')+'</div>');
   });
   RS.fields.filter(f=>f.type==='number').forEach(f=>opt.push('<div><strong>'+esc(f.label)+'</strong> 合計：'+live.reduce((a,r)=>a+(typeof r.data?.[f.id]==='number'?r.data[f.id]:0),0)+'</div>'));
+  RS.fields.filter(f=>f.type==='checkbox').forEach(f=>opt.push('<div><strong>'+esc(f.label)+'</strong> 勾選：'+live.filter(r=>r.data?.[f.id]===true).length+' 筆</div>'));
   document.getElementById('rsSummary').innerHTML='<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">'+chips.map(x=>'<span class="badge">'+x+'</span>').join('')+'</div>'
-    +(opt.length?'<div style="font-size:.8rem;color:var(--muted);line-height:1.7">'+opt.join('')+'<div style="font-size:.72rem">（只算正取）</div></div>':'');
+    +(opt.length?'<div style="font-size:.8rem;color:var(--muted);line-height:1.7"><div style="font-weight:700;color:var(--text)">統計（全部欄位，含沒公開的；只算正取）</div>'+opt.join('')
+      +'<div style="font-size:.72rem">填表的人看到的內容請按活動列表的「預覽結果」。</div></div>':'');
 }
 function renderResponses(){
   const st=document.getElementById('rsStatusFilter').value, kw=normSearch(document.getElementById('rsSearch').value);
@@ -6846,6 +6869,16 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:1
 .input:focus{border-color:var(--accent);}
 .input-group{margin-bottom:14px;}
 .input-group label{display:block;font-size:.75rem;color:var(--muted);margin-bottom:5px;font-weight:500;text-transform:uppercase;letter-spacing:.05em;}
+/* 預覽結果：跟填表頁 form.html 的樣式一樣（只套在 .sf-result 裡） */
+.sf-result .card{background:var(--surface2);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:14px;}
+.sf-result .note{font-size:.82rem;color:var(--muted);padding:10px 12px;background:var(--surface2);border-radius:8px;border-left:3px solid var(--accent);line-height:1.6;margin-bottom:14px;}
+.sf-result .muted{color:var(--muted);font-size:.82rem;}
+.sf-result .center{text-align:center;}
+.sf-result .list{width:100%;border-collapse:collapse;font-size:.9rem;min-width:0;}
+.sf-result .list td{padding:8px 6px;border-bottom:1px solid var(--border);vertical-align:top;}
+.sf-result .list td.no{width:3em;color:var(--muted);font-family:var(--mono);text-align:right;padding-right:10px;}
+.sf-result .bar{height:8px;background:var(--bg);border-radius:4px;overflow:hidden;margin:4px 0 10px;}
+.sf-result .bar > div{height:100%;background:var(--accent);}
 /* 後台表單的層次（.form-tiered）：區塊標題 > 欄位標題 > 說明文字 */
 .form-tiered .ev-sec-title{font-size:1rem;font-weight:900;color:var(--accent);margin:0 0 14px;padding-bottom:8px;border-bottom:1px solid var(--border);letter-spacing:.03em;}
 .form-tiered label{text-transform:none;letter-spacing:normal;}
@@ -7717,6 +7750,17 @@ th[data-sort]:hover{color:var(--accent);}
     </div>
     <div class="table-wrap"><table><thead id="rsHead"></thead><tbody id="rsBody"></tbody></table></div>
     <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal('responsesModal')">關閉</button></div>
+  </div>
+</div>
+
+<!-- 簡易表單：預覽結果 Modal -->
+<div id="resultModal" class="modal-overlay">
+  <div class="modal" style="width:560px">
+    <div class="modal-title">預覽結果 — <span id="prEventName"></span></div>
+    <div id="prHint" class="csv-hint"></div>
+    <div style="font-size:.75rem;color:var(--muted);margin:4px 0 6px">▼ 填表的人看到的畫面</div>
+    <div id="prBox" class="sf-result" style="border:1px dashed var(--border);border-radius:12px;padding:12px 12px 0;background:var(--bg)"></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="previewResult(PR_ID)">重新整理</button><button class="btn btn-ghost" onclick="closeModal('resultModal')">關閉</button></div>
   </div>
 </div>
 

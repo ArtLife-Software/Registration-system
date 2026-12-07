@@ -161,6 +161,39 @@ function simplePublicFields(p, fields){
   };
 }
 
+// 簡易表單的「結果」（統計、清單）：填表頁的「結果」分頁與後台的「預覽結果」共用，兩邊看到的一模一樣
+// p＝後端 public／adminPublic 的回傳；fields＝活動的欄位。用到 .card .note .bar .list .muted .center 這些樣式
+function simpleResultHtml(p, fields){
+  p=p||{}; fields=Array.isArray(fields)?fields:[];
+  const out=[];
+  const q=p.quota||{};
+  if(q.total) out.push('<div class="note">正取 '+(q.active||0)+'／'+q.total+(q.waiting?'，候補 '+q.waiting:'')+'</div>');
+  if(p.stats){
+    const s=p.stats, parts=[];
+    for(const f of fields){
+      const m=s.opts&&s.opts[f.id];
+      if(m){
+        const byQty=f.optQuotaBy&&f.optQuotaBy!=='count', max=Math.max(1,...Object.values(m).map(x=>byQty?x.q:x.n));
+        parts.push('<div style="font-weight:700;margin:6px 0 4px">'+esc(f.label)+'</div>'+Object.entries(m).map(([o,x])=>{
+          const v=byQty?x.q:x.n, cap=f.optQuota&&f.optQuota[o];
+          return '<div style="display:flex;justify-content:space-between;font-size:.88rem"><span>'+esc(o)+'</span><span>'+v+(byQty?' 份':' 筆')+(cap?'／'+cap:'')+'</span></div><div class="bar"><div style="width:'+Math.round(v/max*100)+'%"></div></div>';
+        }).join(''));
+      } else if(s.sums&&f.id in s.sums){
+        parts.push('<div style="display:flex;justify-content:space-between;margin:6px 0"><span style="font-weight:700">'+esc(f.label)+(f.type==='checkbox'?'（勾選筆數）':' 合計')+'</span><span>'+s.sums[f.id]+'</span></div>');
+      }
+    }
+    out.push('<div class="card"><div style="font-weight:800;margin-bottom:6px">統計（共 '+s.count+' 筆）</div>'+(parts.join('')||'<div class="muted">沒有可以統計的欄位</div>')+'</div>');
+  }
+  if(p.list){
+    const lf=(p.listFields||[]).map(id=>fields.find(f=>f.id===id)).filter(Boolean);
+    const cell=r=>lf.map(f=>cfDisplayValue(f,r.fields[f.id])).filter(x=>x!=='').map(esc).join('　');
+    out.push('<div class="card"><div style="font-weight:800;margin-bottom:6px">清單（'+p.list.length+'）</div>'
+      +(p.list.length?'<table class="list">'+p.list.map(r=>'<tr><td class="no">'+(r.no?r.no+'.':'')+'</td><td>'+cell(r)+'</td></tr>').join('')+'</table>':'<div class="muted">還沒有資料</div>')
+      +((p.waitlist||[]).length?'<div style="font-weight:800;margin:14px 0 6px">候補（'+p.waitlist.length+'）</div><table class="list">'+p.waitlist.map((r,i)=>'<tr><td class="no">'+(i+1)+'.</td><td>'+cell(r)+'</td></tr>').join('')+'</table>':'')
+      +'</div>');
+  }
+  return out.join('')||'<div class="card muted center">沒有公開的資料。</div>';
+}
 function cfSectionHtml(f){
   return '<div class="cf-section" style="margin:18px 0 12px;padding-top:12px;border-top:1px solid var(--border)">'
     +'<div style="font-weight:900;font-size:1.05rem;color:var(--accent)">'+esc(f.label)+'</div>'
