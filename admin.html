@@ -643,7 +643,7 @@ let MY_SYSTEMS=[];      // 可進入的系統 [{id,name,note,listed}]
 let MY_EMAIL='';
 // 記住最後看的活動：每個系統各記各的
 function lastEventKey(){ return 'lastEventId:'+SYS; }
-// 報名網址（跟 admin.html 放在同一個資料夾）
+// 報名網址、後台網址（跟 admin.html 放在同一個資料夾）
 function sysLink(page, sid){ return location.origin+location.pathname.replace(/[^/]*$/,'')+page+'?s='+encodeURIComponent(sid); }
 
 window.doLogin = async function() {
@@ -730,11 +730,13 @@ function enterSystem(sid){
   document.title=SYS_NAME+'｜管理後台';
   document.getElementById('sideSysName').textContent=SYS_NAME;
   document.getElementById('topSysName').textContent='📝 '+SYS_NAME;
-  document.getElementById('sysLinksHint').innerHTML='本系統的報名網址：'
+  document.getElementById('sysLinksHint').innerHTML='本系統的網址：<br>'
     +'參加者 <a href="'+esc(sysLink('member.html',sid))+'" target="_blank" style="color:var(--accent)">'+esc(sysLink('member.html',sid))+'</a> '
     +'<button class="btn btn-ghost btn-sm" onclick="copySysLink(\'member.html\',\''+escJs(sid)+'\')">複製</button><br>'
     +'工作人員 <a href="'+esc(sysLink('staff.html',sid))+'" target="_blank" style="color:var(--accent)">'+esc(sysLink('staff.html',sid))+'</a> '
-    +'<button class="btn btn-ghost btn-sm" onclick="copySysLink(\'staff.html\',\''+escJs(sid)+'\')">複製</button>';
+    +'<button class="btn btn-ghost btn-sm" onclick="copySysLink(\'staff.html\',\''+escJs(sid)+'\')">複製</button><br>'
+    +'後台（給管理員） <a href="'+esc(sysLink('admin.html',sid))+'" style="color:var(--accent)">'+esc(sysLink('admin.html',sid))+'</a> '
+    +'<button class="btn btn-ghost btn-sm" onclick="copySysLink(\'admin.html\',\''+escJs(sid)+'\')">複製</button>';
   document.getElementById('appScreen').dataset.entered='1';
   showScreen('appScreen');
   showSection('events');
@@ -746,8 +748,9 @@ window.enterSystem=function(sid){
 };
 window.copySysLink=async function(page,sid){
   const url=sysLink(page,sid);
-  try{ await navigator.clipboard.writeText(url); showToast('已複製報名網址'); }
-  catch(e){ prompt('請手動複製報名網址：',url); }
+  const what=page==='admin.html'?'後台網址':'報名網址';
+  try{ await navigator.clipboard.writeText(url); showToast('已複製'+what); }
+  catch(e){ prompt('請手動複製'+what+'：',url); }
 };
 
 // ── 導覽 ──
@@ -4673,7 +4676,8 @@ function renderHubSystems(){
     if(IS_SUPER) html+='<td><label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:.8rem"><input type="checkbox"'+(x.listed?' checked':'')+' onchange="toggleSystemListed(\''+id+'\',this)"> 列出</label></td>';
     html+='<td style="white-space:nowrap">'
       +'<button class="btn btn-sm btn-ghost" onclick="copySysLink(\'member.html\',\''+id+'\')">參加者網址</button> '
-      +'<button class="btn btn-sm btn-ghost" onclick="copySysLink(\'staff.html\',\''+id+'\')">工作人員網址</button></td>';
+      +'<button class="btn btn-sm btn-ghost" onclick="copySysLink(\'staff.html\',\''+id+'\')">工作人員網址</button> '
+      +'<button class="btn btn-sm btn-ghost" onclick="copySysLink(\'admin.html\',\''+id+'\')" title="給這個系統的管理員：登入後直接進入這個系統">後台網址</button></td>';
     html+='<td style="white-space:nowrap"><button class="btn btn-sm btn-primary" onclick="enterSystem(\''+id+'\')">進入</button>';
     if(IS_SUPER) html+=' <button class="btn btn-sm btn-ghost" onclick="showEditSystem(\''+id+'\')">編輯</button>'
       +' <button class="btn btn-sm btn-danger" onclick="deleteSystem(\''+id+'\')">刪除</button>';
@@ -7068,7 +7072,7 @@ th[data-sort]:hover{color:var(--accent);}
         <button class="btn btn-primary super-only" onclick="showAddSystem()">＋ 新增系統</button>
       </div>
       <div class="csv-hint">每個系統各自獨立：自己的活動、參加者資料、系統管理員。選擇要進入的系統；之後可從側邊欄的「⇄ 切換系統／總後台」回到這裡。</div>
-      <div class="table-wrap"><table style="min-width:0;width:100%"><thead><tr><th>系統名稱</th><th>代碼</th><th class="super-only">報名首頁</th><th>報名網址</th><th>操作</th></tr></thead>
+      <div class="table-wrap"><table style="min-width:0;width:100%"><thead><tr><th>系統名稱</th><th>代碼</th><th class="super-only">報名首頁</th><th>網址</th><th>操作</th></tr></thead>
         <tbody id="hubSystemsBody"><tr><td colspan="5" class="loading-cell">載入中...</td></tr></tbody></table></div>
     </div>
 
