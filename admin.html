@@ -9,7 +9,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="cf.js?v=1.8.6"></script>
+<script src="cf.js?v=1.10.7"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js";
@@ -1318,21 +1318,21 @@ window.onEvEntryCountDisplayChange=function(){
 // ════════════════════════════
 const SIMPLE_TEMPLATES={
   blank:{label:'空白表單（自己加欄位）',fields:[],simple:{}},
-  chain:{label:'接龍：一個名字欄位、公開名單',fields:[{label:'名字',type:'text',required:true,rules:{maxLen:20}}],
-    simple:{public:{list:true,listFields:[0],numbering:'compact'}}},
-  vote:{label:'投票：一個選項、公開統計（送出後才看得到）、暱稱不能重複',fields:[{label:'暱稱',type:'text',required:true,rules:{maxLen:20}},{label:'我投給',type:'select',required:true,options:['選項一','選項二','選項三']}],
-    simple:{unique:{fields:[0]},public:{stats:true,when:'afterSubmit'}}},
+  chain:{label:'接龍：一個名字欄位、名字列在清單',fields:[{label:'名字',type:'text',required:true,rules:{maxLen:20}}],
+    simple:{public:{listFields:[0],statFields:[],numbering:'compact'}}},
+  vote:{label:'投票：一個選項、選項公開統計（送出後才看得到）、暱稱不能重複',fields:[{label:'暱稱',type:'text',required:true,rules:{maxLen:20}},{label:'我投給',type:'select',required:true,options:['選項一','選項二','選項三']}],
+    simple:{unique:{fields:[0]},public:{listFields:[],statFields:[1],when:'afterSubmit'}}},
   survey:{label:'問卷：不公開、不能修改',fields:[{label:'滿意度',type:'select',required:true,options:['非常滿意','滿意','普通','不滿意']},{label:'意見',type:'textarea'}],
     simple:{edit:'none'}},
-  order:{label:'團購／訂餐：品項＋數量、公開統計',fields:[{label:'姓名',type:'text',required:true},{label:'品項',type:'select',required:true,options:['A 餐','B 餐','素食']},{label:'數量',type:'number',required:true,rules:{min:1,max:20,integer:true}}],
-    simple:{public:{stats:true}},optQuotaBy:[1,2]},
-  signup:{label:'簡易報名：姓名＋人數、名額 30 人、候補、公開名單',fields:[{label:'姓名',type:'text',required:true},{label:'人數',type:'number',required:true,rules:{min:1,max:10,integer:true}}],
-    simple:{quota:{total:30,by:1},waitlist:{enabled:true},public:{list:true,listFields:[0,1]}}},
+  order:{label:'團購／訂餐：品項＋數量、品項與數量公開統計',fields:[{label:'姓名',type:'text',required:true},{label:'品項',type:'select',required:true,options:['A 餐','B 餐','素食']},{label:'數量',type:'number',required:true,rules:{min:1,max:20,integer:true}}],
+    simple:{public:{listFields:[],statFields:[1,2]}},optQuotaBy:[1,2]},
+  signup:{label:'簡易報名：姓名＋人數、名額 30 人、候補、姓名與人數列在清單',fields:[{label:'姓名',type:'text',required:true},{label:'人數',type:'number',required:true,rules:{min:1,max:10,integer:true}}],
+    simple:{quota:{total:30,by:1},waitlist:{enabled:true},public:{listFields:[0,1],statFields:[]}}},
 };
 let evSimpleFields=[];  // 表單設定用的欄位清單（編輯＝活動目前的欄位；新增＝範本的欄位）
 let evOrigType='';      // 開啟編輯時的類型
 let evOrigSimple=null;  // 開啟編輯時的 simple 設定
-let evTplSimple=null;   // 新增時選的範本設定（含不能重複、名單欄位）
+let evTplSimple=null;   // 新增時選的範本設定（含不能重複、公開的欄位）
 const cfNewId=()=>'cf_'+Date.now()+'_'+Math.floor(Math.random()*100000);
 // 範本 → 欄位（產生 id）與設定（範本裡用欄位位置表示，換成 id）
 function buildTemplate(key){
@@ -1343,7 +1343,7 @@ function buildTemplate(key){
   const sm=JSON.parse(JSON.stringify(t.simple||{}));
   if(sm.unique) sm.unique.fields=(sm.unique.fields||[]).map(idAt);
   if(sm.quota&&typeof sm.quota.by==='number') sm.quota.by=idAt(sm.quota.by);
-  if(sm.public&&sm.public.listFields) sm.public.listFields=sm.public.listFields.map(idAt);
+  if(sm.public) ['listFields','statFields'].forEach(k=>{ if(sm.public[k]) sm.public[k]=sm.public[k].map(idAt); });
   return {fields, simple:sm};
 }
 function renderSimpleSettings(sm){
@@ -1354,8 +1354,11 @@ function renderSimpleSettings(sm){
   document.getElementById('evSmEdit').value=sm.edit==='none'?'none':'code';
   const un=names(u.fields);
   document.getElementById('evSmUniqInfo').innerHTML=(un.length?esc(un.join(un.length>1&&u.mode==='each'?'、':'＋'))+(un.length>1?(u.mode==='each'?'（各自不能重複）':'（組合不能重複）'):''):'不限制')+' '+where;
-  const pn=names(pb.listFields);
-  document.getElementById('evSmPubInfo').innerHTML=(pn.length?esc(pn.join('、')):'<span style="color:var(--red)">還沒有勾選欄位，名單只會顯示編號</span>')+' '+where;
+  const pf=simplePublicFields(pb,evSimpleFields), ln=names(pf.listFields), sn=names(pf.statFields);
+  document.getElementById('evSmPubInfo').innerHTML=(ln.length||sn.length
+    ?(ln.length?'<div>列在清單：'+esc(ln.join('、'))+'</div>':'')+(sn.length?'<div>統計：'+esc(sn.join('、'))+'</div>':'')
+    :'都不公開')+where;
+  document.getElementById('evSmPubWhenRow').style.display=(ln.length||sn.length)?'':'none';
   document.getElementById('evSmQuota').value=q.total>0?q.total:'';
   const nums=data.filter(f=>f.type==='number');
   const by=document.getElementById('evSmQuotaBy');
@@ -1364,17 +1367,9 @@ function renderSimpleSettings(sm){
   document.getElementById('evSmWait').checked=!!w.enabled;
   document.getElementById('evSmWaitMax').value=w.max>0?w.max:'';
   document.getElementById('evSmWaitMaxRow').style.display=w.enabled?'':'none';
-  document.getElementById('evSmPubList').checked=!!pb.list;
   document.getElementById('evSmNumbering').value=pb.numbering==='fill'?'fill':'compact';
-  document.getElementById('evSmPubStats').checked=!!pb.stats;
   document.getElementById('evSmPubWhen').value=pb.when==='afterSubmit'?'afterSubmit':'always';
-  onEvSmPubChange();
 }
-window.onEvSmPubChange=function(){
-  const list=document.getElementById('evSmPubList').checked, stats=document.getElementById('evSmPubStats').checked;
-  document.getElementById('evSmPubListRow').style.display=list?'':'none';
-  document.getElementById('evSmPubWhenRow').style.display=(list||stats)?'':'none';
-};
 function readSimpleSettings(){
   const qRaw=document.getElementById('evSmQuota').value.trim(), total=qRaw===''?0:Number(qRaw);
   if(qRaw!==''&&!(Number.isInteger(total)&&total>0)) return {error:'總名額要是 1 以上的整數，或留空'};
@@ -1382,17 +1377,48 @@ function readSimpleSettings(){
   if(wRaw!==''&&!(Number.isInteger(wmax)&&wmax>0)) return {error:'候補上限要是 1 以上的整數，或留空'};
   const wait=document.getElementById('evSmWait').checked;
   if(wait&&!total) return {error:'開放候補要先設定總名額'};
-  // 不能重複的欄位、名單顯示的欄位在「表單欄位」設定，這裡不讀不寫（存檔時也不會蓋掉）
-  const list=document.getElementById('evSmPubList').checked;
+  // 不能重複、公開的欄位（列在清單、統計）在「表單欄位」設定，這裡不讀不寫（存檔時也不會蓋掉）
   return {simple:{
     edit:document.getElementById('evSmEdit').value==='none'?'none':'code',
     quota:{total, by:document.getElementById('evSmQuotaBy').value||'count'},
     waitlist:{enabled:wait, max:wmax},
-    public:{list, stats:document.getElementById('evSmPubStats').checked,
+    public:{
       when:document.getElementById('evSmPubWhen').value==='afterSubmit'?'afterSubmit':'always',
       numbering:document.getElementById('evSmNumbering').value==='fill'?'fill':'compact'},
   }};
 }
+// 後台表單（.form-tiered：編輯活動、組別、報名表單設定、新增／編輯報名、編輯參加者）的層次：欄位標題用粗體白字，括號裡的說明拆成灰色小字（lbl-hint）
+// 勾選框直接放在 input-group 或區塊下＝設定標題（粗體）；放在更裡層的＝選項（一般字重）
+function tierEventLabels(){
+  document.querySelectorAll('.form-tiered label').forEach(lb=>{
+    const box=lb.querySelector('input[type=checkbox],input[type=radio]');
+    let host=lb;
+    if(box){
+      const par=lb.parentElement;
+      const isTitle=!!par&&(par.classList.contains('input-group')||!!par.querySelector(':scope > .ev-sec-title'));
+      lb.classList.add(isTitle?'lbl-title':'lbl-opt');
+      host=lb.querySelector(':scope > .lbl-body');
+      if(!host){
+        const rest=[]; let n=box.nextSibling; while(n){ rest.push(n); n=n.nextSibling; }
+        host=document.createElement('span'); host.className='lbl-body';
+        rest.forEach(x=>host.appendChild(x)); lb.appendChild(host);
+      }
+    }else lb.classList.add('lbl-title');
+    if(host.querySelector(':scope > .lbl-hint')) return;
+    const t=[...host.childNodes].find(x=>x.nodeType===3&&x.nodeValue.includes('（'));
+    if(!t) return;
+    const i=t.nodeValue.indexOf('（');
+    const head=t.nodeValue.slice(0,i).replace(/\s+$/,''), tail=t.nodeValue.slice(i);
+    if(!head.trim()) return; // 整段都在括號裡就不拆
+    const hint=document.createElement('span'); hint.className='lbl-hint'; hint.textContent=tail;
+    t.nodeValue=head; t.after(hint);
+  });
+}
+document.addEventListener('DOMContentLoaded',()=>{
+  tierEventLabels();
+  // 報名表單設定、報名資料的欄位多半是動態產生的：有新節點就再跑一次（已處理過的不會重複處理，也不會無限觸發）
+  new MutationObserver(tierEventLabels).observe(document.body,{childList:true,subtree:true});
+});
 const SEC1_STD={title:'🎫 1. 參加者報名時間',hint:null};
 window.onEvTypeChange=function(){
   const simple=document.getElementById('evType').value==='simple';
@@ -1455,6 +1481,7 @@ window.showAddEvent = async function() {
   fillEventSeriesFields(null);
   resetEvType(null,false);
   document.getElementById('evDeleteBtn').style.display='none';
+  tierEventLabels();
   document.getElementById('eventModal').style.display='flex';
 }
 window.editEvent = async function(id) {
@@ -1504,6 +1531,7 @@ window.editEvent = async function(id) {
   }catch(e){ hasData=true; }
   resetEvType(ev,hasData);
   document.getElementById('evDeleteBtn').style.display='';
+  tierEventLabels();
   document.getElementById('eventModal').style.display='flex';
 }
 // 輔助：把 Timestamp 拆填入 日期文字框（yyyy/mm/dd）+ 時間欄位（type=time）
@@ -1800,12 +1828,13 @@ async function saveSimpleEvent(id){
     registrationStartAt:dtFieldsToTs('evRegStart'), registrationEndAt:dtFieldsToTs('evRegEnd'),
     updatedAt:serverTimestamp() };
   if(id){
-    // 只寫這裡管的設定（用欄位路徑），不能重複與名單欄位由「表單欄位」管，不會被蓋掉
+    // 只寫這裡管的設定（用欄位路徑），不能重複與公開的欄位由「表單欄位」管，不會被蓋掉
     Object.assign(data,{'simple.edit':n.edit,'simple.quota':n.quota,'simple.waitlist':n.waitlist,
-      'simple.public.list':n.public.list,'simple.public.stats':n.public.stats,'simple.public.when':n.public.when,'simple.public.numbering':n.public.numbering});
+      'simple.public.when':n.public.when,'simple.public.numbering':n.public.numbering});
   }else{
     const t=evTplSimple||{};
-    data.simple={...n, unique:t.unique||{fields:[],mode:'combo'}, public:{...n.public, listFields:(t.public&&t.public.listFields)||[]}};
+    const tp=t.public||{};
+    data.simple={...n, unique:t.unique||{fields:[],mode:'combo'}, public:{...n.public, listFields:tp.listFields||[], statFields:tp.statFields||[]}};
   }
   try{
     if(id){
@@ -1951,7 +1980,7 @@ window.rsSave=async function(){
 window.rsDelete=async function(rid){
   const r=RS.rows.find(x=>x.id===rid); if(!r) return;
   const fill=(RS.sm.public||{}).numbering==='fill';
-  const note=r.status==='active'?(fill?'\n空出的號碼會給下一位正取。':'\n公開名單後面的編號會往前遞補。')+(RS.counter.waitCount?'\n有候補時會自動遞補。':''):'';
+  const note=r.status==='active'?(fill?'\n空出的號碼會給下一位正取。':'\n後面的編號會往前遞補。')+(RS.counter.waitCount?'\n有候補時會自動遞補。':''):'';
   if(!confirm('刪除這筆（編號 '+(r._no||'-')+'）？刪除後無法復原。'+note)) return;
   try{ await callFn('simpleForm')({action:'adminDelete',eventId:RS.id,rids:[rid]}); showToast('已刪除'); await loadResponses(); }
   catch(e){ showToast('刪除失敗：'+e.message,'error'); }
@@ -2720,11 +2749,13 @@ let curCFEvId='';
 let curCFType='runner'; // 'runner' or 'staff'
 let curCFGroups=[]; // 目前活動的組別清單 {id,name}，只有 runner 表單才用得到；「適用組別」一律用 id 關聯，name 只做顯示
 let curCFSimple=false; // 正在編輯的是簡易表單的欄位（沒有組別、性別、年齡；下拉／複選可以設選項名額）
-let cfSimpleCfg={};    // 簡易表單的 simple 設定（欄位編輯器讀寫其中的 unique、public.listFields）
+let cfSimpleCfg={};    // 簡易表單的 simple 設定（欄位編輯器讀寫其中的 unique、public.listFields、public.statFields）
 const CF_UNIQUE_TYPES=['text','number','date','time','select'];
+const CF_STAT_TYPES=['select','multi','number','checkbox']; // 能統計的欄位類型（跟 simplePublicFields 一致）
 function cfSimpleFlagsShow(t){
   document.getElementById('cfSimpleFlagsRow').style.display=curCFSimple&&t!=='section'?'':'none';
-  document.getElementById('cfUniqueWrap').style.display=CF_UNIQUE_TYPES.includes(t)?'flex':'none';
+  document.getElementById('cfUniqueWrap').style.display=CF_UNIQUE_TYPES.includes(t)?'':'none';
+  document.getElementById('cfPubStatWrap').style.display=CF_STAT_TYPES.includes(t)?'flex':'none';
 }
 // 兩個欄位都設不能重複時：組合或各自
 window.setCfUniqMode=async function(mode){
@@ -2773,7 +2804,7 @@ window.manageCustomFields=async function(eid,ename,type){
   curCFSimple=curCFType==='runner'&&evDocForBanner.data()?.type==='simple';
   if(curCFSimple){
     document.getElementById('cfEventName').textContent=ename+' — 表單欄位';
-    document.getElementById('cfHint').textContent='簡易表單只有這裡的欄位（沒有姓名、生日等基本資料）。下拉、複選可以設定選項名額；編輯欄位時也可以設定「不能重複」「公開在名單上」。總名額、候補、要不要公開名單在活動的「編輯 → 表單設定」。';
+    document.getElementById('cfHint').textContent='簡易表單只有這裡的欄位（沒有姓名、生日等基本資料）。下拉、複選可以設定選項名額；編輯欄位時也可以設定「不能重複」，以及要不要公開（列在清單、統計）。總名額、候補、編號方式、什麼時候看得到在活動的「編輯 → 表單設定」。';
     document.getElementById('cfGroupsRow').style.display='none';
     curCFGroups=[];
   }
@@ -2834,7 +2865,7 @@ async function loadCustomFields(){
   const fields=evDoc.data()?.[fieldKey]||[];
   cfSimpleCfg=evDoc.data()?.simple||{};
   const uq=((cfSimpleCfg.unique||{}).fields||[]).filter(id=>fields.some(f=>f.id===id));
-  const pubF=((cfSimpleCfg.public||{}).listFields||[]);
+  const pubF=simplePublicFields(cfSimpleCfg.public,fields);
   const mb=document.getElementById('cfUniqModeBox');
   if(curCFSimple&&uq.length>1){
     const nm=uq.map(id=>'「'+esc(fields.find(f=>f.id===id).label)+'」').join('、'), m=(cfSimpleCfg.unique||{}).mode==='each'?'each':'combo';
@@ -2850,7 +2881,8 @@ async function loadCustomFields(){
     if(cfRuleHint(f))detail+='　限制：'+esc(cfRuleHint(f))+(f.rules&&f.rules.message?'（訊息：'+esc(f.rules.message)+'）':'');
     if(f.optQuota&&Object.keys(f.optQuota).length)detail+='　選項名額：'+esc(Object.entries(f.optQuota).map(([o,n])=>o+' '+n).join('、'))+(f.optQuotaBy&&f.optQuotaBy!=='count'?'（以「'+esc((fields.find(x=>x.id===f.optQuotaBy)||{}).label||'?')+'」加總）':'');
     if(curCFSimple&&uq.includes(f.id))detail+='　<span style="color:var(--accent)">不能重複</span>';
-    if(curCFSimple&&pubF.includes(f.id))detail+='　<span style="color:var(--accent)">公開在名單上</span>';
+    if(curCFSimple&&pubF.listFields.includes(f.id))detail+='　<span style="color:var(--accent)">列在清單</span>';
+    if(curCFSimple&&pubF.statFields.includes(f.id))detail+='　<span style="color:var(--accent)">統計</span>';
     if(curCFType==='runner'&&!curCFSimple)detail+='　適用組別：'+((f.groups&&f.groups.length)?esc(f.groups.map(resolveCFGroupLabel).join('、')):'全部組別');
     if(f.cond&&f.cond.src)detail+='<br><span style="color:var(--accent)">顯示條件：'+esc(cfCondText(f.cond,fields))+'</span>';
     if(f.description)detail+='<br>說明：'+esc(f.description);
@@ -2900,7 +2932,7 @@ window.showAddCustomField=function(){
   document.getElementById('cfMaxSel').value='';
   document.getElementById('cfScope').value='';
   cfEditRules={}; cfEditOrigType='';
-  document.getElementById('cfUnique').checked=false; document.getElementById('cfPublic').checked=false;
+  document.getElementById('cfUnique').checked=false; document.getElementById('cfPubList').checked=false; document.getElementById('cfPubStat').checked=false;
   cfEditOptQuota=null; cfEditOptQuotaBy='count'; document.getElementById('cfOptQuotaOn').checked=false; document.getElementById('cfOptQuotaList').innerHTML=''; document.getElementById('cfOptQuotaBy').value='';
   onCfTypeChange();
   if(curCFType==='runner')renderCfGroupsCheckboxes([]);
@@ -2933,7 +2965,9 @@ window.editCustomField=async function(i){
   cfEditRules=f.rules||{}; cfEditOrigType=f.type||'text';
   cfEditOptQuota=f.optQuota||null; cfEditOptQuotaBy=f.optQuotaBy||'count';
   document.getElementById('cfUnique').checked=((cfSimpleCfg.unique||{}).fields||[]).includes(f.id);
-  document.getElementById('cfPublic').checked=((cfSimpleCfg.public||{}).listFields||[]).includes(f.id);
+  const pf=simplePublicFields(cfSimpleCfg.public,fields);
+  document.getElementById('cfPubList').checked=pf.listFields.includes(f.id);
+  document.getElementById('cfPubStat').checked=pf.statFields.includes(f.id);
   document.getElementById('cfOptQuotaOn').checked=!!f.optQuota; document.getElementById('cfOptQuotaList').innerHTML=''; document.getElementById('cfOptQuotaBy').innerHTML='';
   renderCfCondEditor(f.cond||null);
   onCfTypeChange();
@@ -3049,16 +3083,21 @@ window.saveCustomField=async function(){
   }
   const upd={[fieldKey]:fields,updatedAt:serverTimestamp()};
   if(curCFSimple){
-    // 不能重複、公開在名單上：存在活動的 simple 設定（後端 simple.js 讀這裡），依欄位順序
+    // 不能重複、公開（列在清單、統計）：存在活動的 simple 設定（後端 simple.js 讀這裡），依欄位順序
     const sm=evDoc.data()?.simple||{}, alive=id=>fields.some(f=>f.id===id);
     const wantU=type!=='section'&&CF_UNIQUE_TYPES.includes(type)&&document.getElementById('cfUnique').checked;
-    const wantP=type!=='section'&&document.getElementById('cfPublic').checked;
-    if(wantP&&['phone','email','idno'].includes((field.rules||{}).format)){showToast('手機、Email、身分證格式的欄位不能公開在名單上','error');return;}
+    const wantL=type!=='section'&&document.getElementById('cfPubList').checked;
+    const wantS=CF_STAT_TYPES.includes(type)&&document.getElementById('cfPubStat').checked;
+    if(wantL&&['phone','email','idno'].includes((field.rules||{}).format)){showToast('手機、Email、身分證格式的欄位不能列在清單','error');return;}
     const order=ids=>fields.map(f=>f.id).filter(id=>ids.includes(id));
     const u=order(((sm.unique||{}).fields||[]).filter(id=>id!==field.id&&alive(id)).concat(wantU?[field.id]:[]));
     if(u.length>2){showToast('不能重複最多兩個欄位，目前已經設了：'+u.filter(id=>id!==field.id).map(id=>'「'+fields.find(f=>f.id===id).label+'」').join('、'),'error');return;}
-    const pl=order(((sm.public||{}).listFields||[]).filter(id=>id!==field.id&&alive(id)).concat(wantP?[field.id]:[]));
-    upd['simple.unique.fields']=u; upd['simple.public.listFields']=pl;
+    // 舊格式（公開名單／公開統計兩個開關）在這裡換成新格式，之後只用 listFields、statFields
+    const pf=simplePublicFields(sm.public,fields);
+    upd['simple.unique.fields']=u;
+    upd['simple.public.listFields']=order(pf.listFields.filter(id=>id!==field.id).concat(wantL?[field.id]:[]));
+    upd['simple.public.statFields']=order(pf.statFields.filter(id=>id!==field.id).concat(wantS?[field.id]:[]));
+    upd['simple.public.list']=deleteField(); upd['simple.public.stats']=deleteField();
   }
   await updateDoc(doc(db,'systems',SYS,'events',curCFEvId),upd);
   document.getElementById('cfForm').style.display='none';
@@ -3079,7 +3118,9 @@ window.deleteCustomField=async function(i){
   const upd={[fieldKey]:fields,updatedAt:serverTimestamp()};
   if(curCFSimple){
     upd['simple.unique.fields']=((sm.unique||{}).fields||[]).filter(x=>x!==fid);
-    upd['simple.public.listFields']=((sm.public||{}).listFields||[]).filter(x=>x!==fid);
+    const pf=simplePublicFields(sm.public,fields); // fields 已經拿掉這個欄位
+    upd['simple.public.listFields']=pf.listFields; upd['simple.public.statFields']=pf.statFields;
+    upd['simple.public.list']=deleteField(); upd['simple.public.stats']=deleteField();
     if((sm.quota||{}).by===fid) upd['simple.quota.by']='count';
   }
   await updateDoc(doc(db,'systems',SYS,'events',curCFEvId),upd);
@@ -6801,6 +6842,14 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:1
 .input:focus{border-color:var(--accent);}
 .input-group{margin-bottom:14px;}
 .input-group label{display:block;font-size:.75rem;color:var(--muted);margin-bottom:5px;font-weight:500;text-transform:uppercase;letter-spacing:.05em;}
+/* 後台表單的層次（.form-tiered）：區塊標題 > 欄位標題 > 說明文字 */
+.form-tiered .ev-sec-title{font-size:1rem;font-weight:900;color:var(--accent);margin:0 0 14px;padding-bottom:8px;border-bottom:1px solid var(--border);letter-spacing:.03em;}
+.form-tiered label{text-transform:none;letter-spacing:normal;}
+.form-tiered label.lbl-title{color:var(--text);font-size:.88rem;font-weight:700;margin-bottom:6px;}
+.form-tiered label.lbl-opt{color:var(--text);font-size:.85rem;font-weight:400;}
+.form-tiered .lbl-hint,.form-tiered label [style*="color:var(--muted)"]{color:var(--muted);font-size:.75rem;font-weight:400;}
+.form-tiered .lbl-hint{margin-left:2px;}
+.form-tiered .lbl-body{flex:1;min-width:0;}
 .input-row{display:flex;gap:8px;align-items:flex-start;}
 .input-row .input{flex:1;}
 .btn{display:inline-flex;align-items:center;gap:6px;padding:10px 18px;border-radius:8px;border:none;font-family:var(--sans);font-size:.88rem;font-weight:600;cursor:pointer;transition:all .15s;white-space:nowrap;}
@@ -7254,7 +7303,7 @@ th[data-sort]:hover{color:var(--accent);}
 
 <!-- 參加者編輯 Modal -->
 <div id="runnerModal" class="modal-overlay">
-  <div class="modal">
+  <div class="modal form-tiered">
     <div class="modal-title">編輯參加者</div>
     <input type="hidden" id="runnerDocId">
     <div class="input-group"><label>姓名 <span class="required-star">*</span></label><input id="rName" type="text" class="input"></div>
@@ -7277,10 +7326,10 @@ th[data-sort]:hover{color:var(--accent);}
 <div id="eventModal" class="modal-overlay">
   <div class="modal" style="max-width:600px">
     <div class="modal-title" id="eventModalTitle">新增活動</div>
-    <form id="eventForm">
+    <form id="eventForm" class="form-tiered">
       <input type="hidden" id="eventDocId">
       <div style="">
-        <div style="font-size:.82rem;font-weight:700;color:var(--accent);margin-bottom:12px;letter-spacing:.05em">📋 基本資料</div>
+        <div class="ev-sec-title">📋 基本資料</div>
       <div class="input-group" id="evTypeRow"><label>活動類型</label>
         <select id="evType" class="input" onchange="onEvTypeChange()">
           <option value="">標準報名（填姓名、性別、生日，建立參加者主檔、編號）</option>
@@ -7302,7 +7351,7 @@ th[data-sort]:hover{color:var(--accent);}
       <div class="input-group"><label>主辦單位</label><input id="evOrganizer" type="text" class="input" placeholder="例：○○協會"></div>
       </div>
       <div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
-        <div style="font-size:.82rem;font-weight:700;color:var(--accent);margin-bottom:12px;letter-spacing:.05em" id="evSec1Title">🎫 1. 參加者報名時間</div>
+        <div class="ev-sec-title" id="evSec1Title">🎫 1. 參加者報名時間</div>
         <div class="csv-hint" style="margin-bottom:12px" id="evSec1Hint">手動開關「開放參加者報名」ON 時一律開放。<br>手動開關 OFF 時，要設定報名期間（開始、結束至少填一個）才會開放：在期間內、而且未超過人數上限。<strong>沒有設定報名期間＝不開放報名。</strong></div>
         <div style="display:grid;grid-template-columns:2fr 1fr;gap:12px">
           <div class="input-group" style="margin:0"><label>報名開始日期（yyyy/mm/dd）</label>
@@ -7326,7 +7375,7 @@ th[data-sort]:hover{color:var(--accent);}
         </div>
       </div>
       <div class="ev-std" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
-        <div style="font-size:.82rem;font-weight:700;color:var(--accent);margin-bottom:12px;letter-spacing:.05em">🦺 2. 工作人員報名時間</div>
+        <div class="ev-sec-title">🦺 2. 工作人員報名時間</div>
         <div class="csv-hint" style="margin-bottom:12px">手動開關「開放工作人員報名」ON 時一律開放。<br>手動開關 OFF 時，要設定報名期間（開始、結束至少填一個），在期間內才會開放。<strong>沒有設定報名期間＝不開放報名。</strong></div>
         <div style="display:grid;grid-template-columns:2fr 1fr;gap:12px">
           <div class="input-group" style="margin:0"><label>報名開始日期（yyyy/mm/dd）</label>
@@ -7350,7 +7399,7 @@ th[data-sort]:hover{color:var(--accent);}
         </div>
       </div>
       <div class="ev-std" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
-        <div style="font-size:.82rem;font-weight:700;color:var(--accent);margin-bottom:12px;letter-spacing:.05em">🚦 3. 參加者報名限制</div>
+        <div class="ev-sec-title">🚦 3. 參加者報名限制</div>
         <div class="input-group"><label>報名總人數（0 或留空＝無限制）</label><input id="evRegCapacity" type="number" min="0" class="input" placeholder="0"></div>
         <div class="input-group" style="margin-top:12px"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none"><input type="checkbox" id="evShowCapacity" checked> 在參加者報名表單顯示報名總人數上限</label></div>
         <div class="input-group" style="margin-top:12px"><label>已報名人數顯示</label>
@@ -7393,7 +7442,7 @@ th[data-sort]:hover{color:var(--accent);}
         <div style="font-size:.72rem;color:var(--muted);margin-top:8px">每一位參加者都要符合，年齡以活動日期計算。有分組時，組別沒勾「此組別自訂報名限制」就用這裡的限制；勾了就只用組別自己的限制，這裡的不再套用。組別名額另外計算。</div>
       </div>
       <div class="ev-std" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
-        <div style="font-size:.82rem;font-weight:700;color:var(--accent);margin-bottom:12px;letter-spacing:.05em">🔢 4. 參加者編號方式</div>
+        <div class="ev-sec-title">🔢 4. 參加者編號方式</div>
         <div class="input-group" style="margin:0 0 14px"><label>編號模式（同系列的各期沿用號碼）</label>
           <select id="evBibMode" class="input" onchange="onEvBibModeChange()">
             <option value="none">不須沿用：不帶出舊號碼，自由選號</option>
@@ -7460,7 +7509,7 @@ th[data-sort]:hover{color:var(--accent);}
         </div>
       </div>
       <div class="ev-std" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
-        <div style="font-size:.82rem;font-weight:700;color:var(--accent);margin-bottom:12px;letter-spacing:.05em">👥 5. 參加者報名方式</div>
+        <div class="ev-sec-title">👥 5. 參加者報名方式</div>
         <div class="input-group" style="margin:0"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none"><input type="checkbox" id="evMultiEnabled" onchange="document.getElementById('evMultiMaxRow').style.display=this.checked?'':'none'"> 開放參加者多人報名（一位填表人一次幫多人報名）</label>
           <div id="evMultiMaxRow" style="display:none;margin-top:8px"><label>每次最多幾位（2～50，留空＝10）</label><input id="evMultiMax" type="number" min="2" max="50" class="input" placeholder="10">
             <div style="font-size:.75rem;color:var(--muted);margin-top:4px">名額不夠時整批都不會報名成功；號碼依「4. 參加者編號方式」，開放自選時每一位都可以填，留空就自動配號；送出後會得到一組批次代碼，填表人用「批次代碼＋手機」查詢、修改整批資料。自訂欄位可在「區塊標題」設定「共同填寫」，整批只填一次。</div></div></div>
@@ -7471,13 +7520,13 @@ th[data-sort]:hover{color:var(--accent);}
           <div style="font-size:.72rem;color:var(--muted);margin:2px 0 0 22px">不勾＝只要姓名、性別、生日就能查詢（找到多筆時才要求編號），比較方便，但知道姓名和生日的人也能查到、修改。工作人員一律用身分證字號查詢，不受這項影響。</div></div>
       </div>
       <div class="ev-std" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
-        <div style="font-size:.82rem;font-weight:700;color:var(--accent);margin-bottom:12px;letter-spacing:.05em">🦺 6. 工作人員報名方式</div>
+        <div class="ev-sec-title">🦺 6. 工作人員報名方式</div>
         <div class="input-group" style="margin:0"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none"><input type="checkbox" id="evStaffMultiEnabled" onchange="document.getElementById('evStaffMultiMaxRow').style.display=this.checked?'':'none'"> 開放工作人員多人報名（一位填表人一次幫多人報名）</label>
           <div id="evStaffMultiMaxRow" style="display:none;margin-top:8px"><label>每次最多幾位（2～50，留空＝10）</label><input id="evStaffMultiMax" type="number" min="2" max="50" class="input" placeholder="10">
             <div style="font-size:.75rem;color:var(--muted);margin-top:4px">每一位都要填身分證字號；送出後會得到一組批次代碼，填表人用「批次代碼＋手機」查詢、修改整批資料。工作人員表單的「區塊標題」也可以設定「共同填寫」。</div></div></div>
       </div>
       <div class="ev-std" style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
-        <div style="font-size:.82rem;font-weight:700;color:var(--accent);margin-bottom:12px;letter-spacing:.05em">✅ 7. 參加者報到方式</div>
+        <div class="ev-sec-title">✅ 7. 參加者報到方式</div>
         <div class="csv-hint" style="margin-bottom:12px">參加者報名成功畫面與報名資訊卡上的說明、是否顯示 QR Code，會依這裡的設定（以及「5. 參加者報名方式」的查詢設定）調整。</div>
         <div class="input-group" style="margin:0">
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none"><input type="checkbox" id="evCheckinRequired" onchange="onEvCheckinChange()"> 需要報到</label>
@@ -7490,8 +7539,8 @@ th[data-sort]:hover{color:var(--accent);}
         </div>
       </div>
       <div class="ev-simple" style="display:none;margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
-        <div style="font-size:.82rem;font-weight:700;color:var(--accent);margin-bottom:12px;letter-spacing:.05em">📝 2. 表單設定</div>
-        <div class="csv-hint" style="margin-bottom:12px">跟個別欄位有關的設定（不能重複、公開在名單上、選項名額、驗證規則）都在活動列表的「表單欄位」裡，編輯每個欄位時設定。這裡只放整份表單的設定。</div>
+        <div class="ev-sec-title">📝 2. 表單設定</div>
+        <div class="csv-hint" style="margin-bottom:12px">跟個別欄位有關的設定（不能重複、公開〔列在清單、統計〕、選項名額、驗證規則）都在活動列表的「表單欄位」裡，編輯每個欄位時設定。這裡只放整份表單的設定。</div>
         <div class="input-group"><label>修改與取消</label>
           <select id="evSmEdit" class="input"><option value="code">送出後給修改碼，填表人可以自己查詢、修改、取消（預設）</option><option value="none">不能修改、取消，只有管理員能改</option></select></div>
         <div class="input-group"><label>不能重複的欄位</label><div id="evSmUniqInfo" style="font-size:.85rem"></div></div>
@@ -7502,14 +7551,10 @@ th[data-sort]:hover{color:var(--accent);}
         <div class="input-group" style="margin-top:12px"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none"><input type="checkbox" id="evSmWait" onchange="document.getElementById('evSmWaitMaxRow').style.display=this.checked?'':'none'"> 總名額滿了開放候補（有人取消或名額放大時，依送出順序自動遞補）</label>
           <div id="evSmWaitMaxRow" style="display:none;margin:6px 0 0 22px"><label>候補最多幾筆（留空＝不限）</label><input id="evSmWaitMax" type="number" min="1" class="input" placeholder="不限"></div></div>
         <div style="font-size:.72rem;color:var(--muted);margin:-4px 0 12px">選項名額（例如雞腿便當限 20 份）在「表單欄位」的下拉、複選欄位設定。</div>
-        <div class="input-group"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none"><input type="checkbox" id="evSmPubList" onchange="onEvSmPubChange()"> 公開名單（有連結的人都看得到，依送出順序編號）</label>
-          <div id="evSmPubListRow" style="display:none;margin:6px 0 0 22px">
-            <div style="font-size:.82rem;margin-bottom:8px">名單顯示的欄位：<span id="evSmPubInfo"></span></div>
-            <label style="margin-top:6px">編號方式</label>
-            <select id="evSmNumbering" class="input"><option value="compact">往前遞補：1、2、3…永遠連續，有人取消就往前補（接龍、投票、團購）</option><option value="fill">空號給下一位：號碼固定，取消留下的空號給下一位正取（分組、座位、號碼牌）</option></select>
-          </div></div>
-        <div class="input-group"><label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none"><input type="checkbox" id="evSmPubStats" onchange="onEvSmPubChange()"> 公開統計（每個選項幾筆／幾份、數字欄位總和）</label></div>
-        <div class="input-group" id="evSmPubWhenRow" style="display:none"><label>公開時機</label>
+        <div class="input-group"><label>公開的欄位（有填表連結的人都看得到）</label><div id="evSmPubInfo" style="font-size:.85rem;line-height:1.7"></div></div>
+        <div class="input-group" id="evSmNumberingRow"><label>編號方式（填表人看到的「第幾位」，以及清單的編號）</label>
+          <select id="evSmNumbering" class="input"><option value="compact">往前遞補：1、2、3…永遠連續，有人取消就往前補（接龍、排隊）</option><option value="fill">空號給下一位：號碼固定，取消留下的空號給下一位正取（分組、座位、號碼牌）</option></select></div>
+        <div class="input-group" id="evSmPubWhenRow" style="display:none"><label>什麼時候看得到</label>
           <select id="evSmPubWhen" class="input"><option value="always">隨時都看得到</option><option value="afterSubmit">自己送出之後才看得到</option></select></div>
       </div>
     </form>
@@ -7523,14 +7568,14 @@ th[data-sort]:hover{color:var(--accent);}
     <div class="modal-title">組別管理 — <span id="groupEventName"></span></div>
     <div class="table-wrap" style="margin-bottom:16px"><table style="min-width:0"><thead><tr><th style="width:70px">順序</th><th>組別</th><th>報名限制</th><th>操作</th></tr></thead><tbody id="groupsTableBody"></tbody></table></div>
     <button class="btn btn-primary btn-sm" onclick="showAddGroup()">＋ 新增組別</button>
-    <div id="groupForm" class="group-form" style="display:none;margin-top:12px">
+    <div id="groupForm" class="group-form form-tiered" style="display:none;margin-top:12px">
       <div class="modal-title" id="groupFormTitle" style="font-size:.95rem;margin-bottom:16px">新增組別</div>
       <input type="hidden" id="groupDocId">
       <div class="input-group"><label>組別名稱 <span class="required-star">*</span></label><input id="gName" type="text" class="input" placeholder="一般組、親子組、VIP 組..."></div>
       <div class="input-group"><label>組別註解（選填，會顯示在參加者報名表單的組別選單下方）</label><textarea id="gNote" class="input" rows="2" placeholder="例：親子組需由一位成人陪同"></textarea></div>
       <!-- 組別資訊 -->
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
-        <div style="font-size:.78rem;font-weight:700;color:var(--accent);margin-bottom:10px">📏 組別資訊</div>
+        <div class="ev-sec-title">📏 組別資訊</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
           <div class="input-group" style="margin:0">
             <label>組別距離（空白＝不填）</label>
@@ -7546,7 +7591,7 @@ th[data-sort]:hover{color:var(--accent);}
       </div>
       <!-- 組別名額與報名限制 -->
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
-        <div style="font-size:.78rem;font-weight:700;color:var(--accent);margin-bottom:10px">⚙️ 組別名額與報名限制</div>
+        <div class="ev-sec-title">⚙️ 組別名額與報名限制</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
           <div class="input-group" style="margin:0">
             <label>組別名額（0＝不限）</label>
@@ -7590,7 +7635,7 @@ th[data-sort]:hover{color:var(--accent);}
       </div>
       <!-- 組別號碼規則 -->
       <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
-        <div style="font-size:.78rem;font-weight:700;color:var(--accent);margin-bottom:10px">🔢 號碼規則</div>
+        <div class="ev-sec-title">🔢 號碼規則</div>
         <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:.85rem;margin-bottom:10px">
           <input type="checkbox" id="gBibOverride" onchange="onGBibOverrideChange()"> 此組別自訂號碼規則（不勾＝跟活動設定一致）
         </label>
@@ -7659,7 +7704,7 @@ th[data-sort]:hover{color:var(--accent);}
       <button class="btn btn-sm btn-danger" id="rsBatchDeleteBtn" style="display:none" onclick="rsBatchDelete()">刪除勾選</button>
       <button class="btn btn-sm btn-danger" id="rsResetBtn" style="margin-left:auto" onclick="rsReset()" title="重複使用這份表單：清掉全部回覆，名額與編號歸零（只能在填表時間外）">清空回覆</button>
     </div>
-    <div id="rsForm" style="display:none;margin-bottom:14px;padding:14px;border:1px solid var(--border);border-radius:10px">
+    <div id="rsForm" class="form-tiered" style="display:none;margin-bottom:14px;padding:14px;border:1px solid var(--border);border-radius:10px">
       <div class="modal-title" id="rsFormTitle" style="font-size:.95rem;margin-bottom:12px">新增一筆</div>
       <div id="rsFieldsBox"></div>
       <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:.85rem;margin-top:8px"><input type="checkbox" id="rsForce"> 不受名額限制（總名額、選項名額；例如保留名額）</label>
@@ -7672,11 +7717,11 @@ th[data-sort]:hover{color:var(--accent);}
 </div>
 
 <div id="customFieldsModal" class="modal-overlay">
-  <div class="modal" style="width:560px">
+  <div class="modal form-tiered" style="width:560px">
     <div class="modal-title">報名表單設定 — <span id="cfEventName"></span></div>
     <div id="cfHint" class="csv-hint"></div>
     <div id="cfBannerBlock" style="margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid var(--border)">
-      <div style="font-size:.75rem;font-weight:700;color:var(--muted);margin-bottom:10px;letter-spacing:.04em">宣傳圖片</div>
+      <div class="ev-sec-title">宣傳圖片</div>
       <div class="input-group" style="margin:0"><label id="cfBannerLabel">宣傳圖片 URL（選填）</label><input id="cfBannerUrl" type="url" class="input" placeholder="https://..."></div>
       <div id="cfBannerPreview" style="display:none;margin-top:8px"><img id="cfBannerImg" style="max-width:100%;border-radius:8px;display:block"></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px">
@@ -7686,7 +7731,7 @@ th[data-sort]:hover{color:var(--accent);}
       <button class="btn btn-primary btn-sm" style="margin-top:10px" onclick="saveCfBanner()">儲存宣傳圖片設定</button>
     </div>
     <div id="cfStdFieldsBlock" style="margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--border)">
-      <div style="font-size:.75rem;font-weight:700;color:var(--muted);margin-bottom:10px;letter-spacing:.04em">標準欄位</div>
+      <div class="ev-sec-title">標準欄位</div>
       <div style="display:grid;grid-template-columns:auto 1fr 1fr;gap:6px 12px;align-items:center;font-size:.78rem">
         <div style="color:var(--muted)">欄位</div><div style="color:var(--muted);text-align:center">顯示</div><div style="color:var(--muted);text-align:center">必填</div>
         <div style="color:var(--text)" id="cfFS_group_row_label">組別</div>
@@ -7752,10 +7797,19 @@ th[data-sort]:hover{color:var(--accent);}
         <div id="cfRulesBox" style="padding:10px 12px;border:1px solid var(--border);border-radius:8px"></div>
         <div style="font-size:.72rem;color:var(--muted);margin-top:4px">填表時會即時提示，送出時伺服器再檢查一次；欄位被顯示條件隱藏時不檢查。</div>
       </div>
-      <div class="input-group" id="cfSimpleFlagsRow" style="display:none">
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none" id="cfUniqueWrap"><input type="checkbox" id="cfUnique"> 不能重複（例如暱稱、手機；整份表單最多兩個欄位）</label>
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none;margin-top:6px" id="cfPublicWrap"><input type="checkbox" id="cfPublic"> 公開在名單上（活動有開「公開名單」時，有連結的人都看得到）</label>
-        <div style="font-size:.72rem;color:var(--muted);margin:4px 0 0 22px">不能重複：比對時忽略空白、全形半形、英文大小寫，取消的不占用；沒有登入，擋不住換個寫法再填。手機、Email、身分證格式的欄位不能公開。</div>
+      <div id="cfSimpleFlagsRow" style="display:none">
+        <div class="input-group" id="cfUniqueWrap">
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none"><input type="checkbox" id="cfUnique"> 不能重複（例如暱稱、手機；整份表單最多兩個欄位）</label>
+          <div style="font-size:.72rem;color:var(--muted);margin:4px 0 0 22px">比對時忽略空白、全形半形、英文大小寫，取消的不占用；沒有登入，擋不住換個寫法再填。</div>
+        </div>
+        <div class="input-group">
+          <label>公開（有填表連結的人都看得到）</label>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none"><input type="checkbox" id="cfPubList"> 列在清單（每一筆填的內容都看得到）</label>
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none" id="cfPubStatWrap"><input type="checkbox" id="cfPubStat"> 統計（只公開合計，看不出是哪一筆）</label>
+          </div>
+          <div style="font-size:.72rem;color:var(--muted);margin-top:4px;line-height:1.6">統計：下拉、複選是每個選項幾筆（設了選項名額以數量計時是幾份）；數字是合計；勾選是勾的有幾筆。只算正取，不算候補。文字、日期、時間欄位只能列在清單。手機、Email、身分證格式的欄位不能列在清單。</div>
+        </div>
       </div>
       <div class="input-group" id="cfRequiredRow"><label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="cfRequired"> <span id="cfRequiredLabel">必填</span></label></div>
       <div class="input-group" id="cfScopeRow" style="display:none"><label>多人報名時，這個區塊的欄位</label>
@@ -7779,7 +7833,7 @@ th[data-sort]:hover{color:var(--accent);}
 
 <!-- 報名 Modal -->
 <div id="entryModal" class="modal-overlay">
-  <div class="modal">
+  <div class="modal form-tiered">
     <div class="modal-title" id="entryModalTitle">新增參加者</div>
     <div id="entryPwRow" style="display:none;margin-bottom:12px;padding:8px 12px;background:var(--surface2);border-radius:8px;font-size:.85rem">🔒 這筆報名設了密碼（看不到內容）。報名者忘記時，確認身分後可以 <button type="button" class="btn btn-sm btn-ghost" onclick="clearEntryPassword()">清除密碼</button>，請他到「查詢報名」用姓名、性別、生日查詢後重設。</div>
     <div class="input-group">

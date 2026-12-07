@@ -24,7 +24,10 @@ body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:1
 .input{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px 14px;color:var(--text);font-family:var(--sans);font-size:.92rem;outline:none;transition:border-color .2s;}
 .input:focus{border-color:var(--accent);}
 .input-group{margin-bottom:14px;}
-.input-group label{display:block;font-size:.75rem;color:var(--muted);margin-bottom:5px;font-weight:500;text-transform:uppercase;letter-spacing:.05em;}
+.input-group label{display:block;font-size:.9rem;color:var(--text);margin-bottom:6px;font-weight:700;text-transform:none;letter-spacing:normal;}
+/* 欄位層次：標題白色粗體，括號裡的說明（lbl-hint，自動拆出）灰色小字；勾選框選項用一般字重 */
+.input-group label .lbl-hint{color:var(--muted);font-size:.75rem;font-weight:400;margin-left:2px;}
+.input-group label:has(input[type=checkbox]),.input-group label:has(input[type=radio]){font-weight:400;}
 .required-star{color:var(--red);text-transform:none;}
 .input-row{display:flex;gap:8px;align-items:flex-start;}
 .input-row .input{flex:1;}
@@ -138,7 +141,7 @@ body.no-sys .tabs, body.no-sys .page{display:none!important;}
 
 <div id="toast" class="toast"></div>
 
-<script src="cf.js?v=1.8.6"></script>
+<script src="cf.js?v=1.10.7"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app-check.js";
@@ -3556,5 +3559,25 @@ window.closeModal=function(id){document.getElementById(id).style.display='none';
     </div>
   </div>
 </div>
+<script>
+// 欄位標題裡第一個全形「（」之後的說明包成灰色小字（.lbl-hint）。表單多是動態產生，所以監看 DOM 變化；拆過的不會再拆
+(function(){
+  function tierLabels(){
+    document.querySelectorAll('.input-group > label').forEach(function(lb){
+      if(lb.querySelector('input')) return;
+      var t=[].find.call(lb.childNodes,function(x){return x.nodeType===3&&x.nodeValue.indexOf('（')>=0;});
+      if(!t) return;
+      var i=t.nodeValue.indexOf('（'), head=t.nodeValue.slice(0,i).replace(/\s+$/,'');
+      if(!head.trim()) return;
+      var hint=document.createElement('span'); hint.className='lbl-hint'; hint.textContent=t.nodeValue.slice(i);
+      t.nodeValue=head; t.parentNode.insertBefore(hint,t.nextSibling);
+    });
+  }
+  // MutationObserver 本身會把同一輪的變化合併成一次回呼
+  new MutationObserver(tierLabels)
+    .observe(document.body,{childList:true,subtree:true,characterData:true});
+  tierLabels();
+})();
+</script>
 </body>
 </html>
